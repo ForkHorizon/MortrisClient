@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.1 - Unreleased
+## 0.2.1 - 2026-12-18
 
 - Fix (WebGL): a Release build with link-time optimization (`DiskSizeLTO`, e.g. the CrazyGames Release builder) halted with `RuntimeError: unreachable`
   on the first gzip batch or page-hide keepalive: `GZipStream` has no native zlib in the web player and the wasm trap is not a managed exception, so the
