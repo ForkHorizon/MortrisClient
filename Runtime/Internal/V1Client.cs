@@ -96,6 +96,8 @@ namespace Daliys.Analytics.Internal
 
         private Uri Endpoint(string path) => new Uri(_options.ServerUrl.TrimEnd('/') + path, UriKind.Absolute);
 
+        // Native zlib: fine on Android and in the Editor. A WebGL player never gets here (AnalyticsRuntime picks WebPipeline, which uses WebGzip):
+        // GZipStream traps there in an LTO build. Keep it that way.
         private static HttpContent GzipContent(string body)
         {
             using (var bytes = new MemoryStream())

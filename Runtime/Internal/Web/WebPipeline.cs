@@ -25,15 +25,18 @@ namespace Daliys.Analytics.Internal.Web
     /// <summary>
     /// A WebGL player has no threads, no SQLite, no HttpClient and no zlib, so the browser build gets its own pipeline: events go straight into a bounded
     /// <see cref="WebEventQueue"/> (saved to localStorage every few seconds and whenever the page is hidden), and <see cref="Tick"/>, called every
-    /// frame, drives one HTTP request at a time through the V1 API: register, policy, gzip batches (<see cref="WebGzip"/>). When the page is hidden the oldest events also go
+    /// frame, drives one HTTP request at a time through the V1 API: register, policy, gzip batches (<see cref="WebGzip"/>, stored blocks). When the page is hidden the oldest events also go
     /// out once with fetch keepalive, which outlives the tab; they stay queued, so the next regular upload resends them and the server answers "duplicate".
     /// </summary>
     internal sealed class WebPipeline : IEventPipeline
     {
         /// <summary>localStorage holds about 5 MB per origin, shared with the game and, on a portal, with other games.</summary>
         internal const int StorageCharLimit = 512 * 1024; // ponytail: fixed budget (~1 100 events); an option when a game needs more offline room
-        /// <summary>Most characters of event JSON in one batch: well under the 1 MiB the server inflates, and under its 256 KiB body limit even when gzip finds nothing to save.</summary>
-        internal const int BatchCharLimit = 200 * 1024;
+        /// <summary>
+        /// Most characters of event JSON in one batch. <see cref="WebGzip"/> stores without compressing and event JSON keeps non-ASCII text as UTF-8 (up to 3 bytes
+        /// a character), so 80 K characters stay under the server's 256 KiB body limit in the worst case; a 413 would otherwise come back after every reset batch size.
+        /// </summary>
+        internal const int BatchCharLimit = 80 * 1024;
         /// <summary>Keepalive requests share a 64 KiB in-flight budget per page; stay under it with room for the envelope.</summary>
         internal const int KeepaliveByteLimit = 60 * 1024;
         /// <summary>Saving rewrites the whole queue key; leaving the page saves at once anyway, so the interval only bounds what a crash loses.</summary>
@@ -168,8 +171,9 @@ namespace Daliys.Analytics.Internal.Web
             var now = _nowMs();
             if (_disposed || !_options.UploadOnBackground || _blocked || !_queue.Registered || _queue.Count == 0 || UploadsPaused) return;
             if (_lastKeepaliveAt != long.MinValue && now - _lastKeepaliveAt < (long)_options.BackgroundUploadMinGap.TotalMilliseconds) return;
-            // event JSON compresses several times over; the uncompressed cap keeps the server's inflate limit far away, the byte check the 64 KiB budget
-            var events = _queue.Oldest(PacketSizer.V1BatchLimit, 4 * KeepaliveByteLimit);
+            // stored gzip is about the JSON's UTF-8 size: start at the byte budget in characters (fits when ASCII) and halve for the rest. This runs inside the
+            // browser's event dispatch, so keep it to one or two passes.
+            var events = _queue.Oldest(PacketSizer.V1BatchLimit, KeepaliveByteLimit - 1024); // 1 KiB for the envelope
             byte[] body = null;
             while (events.Count > 0)
             {
