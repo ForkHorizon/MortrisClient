@@ -1,39 +1,18 @@
-// gzip for the browser build, where System.IO.Compression may have no zlib behind it.
+// gzip for the browser build: stored deflate blocks only, never System.IO.Compression.
 using System;
-using System.IO;
-using System.IO.Compression;
 using System.Text;
 
 namespace Daliys.Analytics.Internal.Web
 {
     /// <summary>
-    /// The V1 batch endpoint takes gzip only. A WebGL player's <see cref="GZipStream"/> needs a native zlib that Unity does not document for the Web platform,
-    /// so the first failure switches to <see cref="Stored"/> for the rest of the session: a valid gzip member whose deflate blocks are stored, not compressed.
+    /// The V1 batch endpoint takes gzip only. A WebGL player has no native zlib behind System.IO.Compression.GZipStream: with link-time optimization
+    /// (Release, DiskSizeLTO) creating one hits a WebAssembly trap ("RuntimeError: unreachable") that no try/catch can catch and Unity halts the player.
+    /// So the browser build never touches it and always writes <see cref="Stored"/>: a valid gzip member whose deflate blocks are stored, not compressed.
     /// </summary>
     internal static class WebGzip
     {
-        private static bool _streamUnavailable;
-
-        internal static byte[] Compress(string text)
-        {
-            var data = new UTF8Encoding(false).GetBytes(text);
-            if (!_streamUnavailable)
-            {
-                try
-                {
-                    using (var output = new MemoryStream(data.Length / 3 + 64))
-                    {
-                        using (var gzip = new GZipStream(output, CompressionLevel.Fastest, true)) gzip.Write(data, 0, data.Length);
-                        return output.ToArray();
-                    }
-                }
-                catch (Exception) // DllNotFoundException, EntryPointNotFoundException, NotSupportedException...: no zlib in this player
-                {
-                    _streamUnavailable = true;
-                }
-            }
-            return Stored(data);
-        }
+        // ponytail: stored blocks, about the raw size; a small managed fixed-Huffman deflate if upload size ever matters.
+        internal static byte[] Compress(string text) => Stored(new UTF8Encoding(false).GetBytes(text));
 
         /// <summary>RFC 1952 gzip around RFC 1951 stored blocks (at most 65 535 bytes each): 18 bytes plus 5 per block over the input.</summary>
         internal static byte[] Stored(byte[] data)

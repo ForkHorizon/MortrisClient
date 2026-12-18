@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1 - 2026-12-18
+
+- Fix (WebGL): a Release build with link-time optimization (`DiskSizeLTO`, e.g. the CrazyGames Release builder) halted with `RuntimeError: unreachable`
+  on the first gzip batch or page-hide keepalive: `GZipStream` has no native zlib in the web player and the wasm trap is not a managed exception, so the
+  try/catch fallback never ran. The web pipeline now always writes stored-block gzip and never touches `System.IO.Compression`. Every 0.2.0 WebGL game
+  should update; a game that set `WebGzip._streamUnavailable` by reflection as a workaround can drop it (the field is gone).
+- WebGL: a batch carries at most 80 K characters of event JSON (was 200 K), so an uncompressed body of non-ASCII text stays under the server's 256 KiB
+  limit instead of drawing a 413 on every other request; the page-hide keepalive starts at its 60 KiB budget instead of four times it and halving.
+
 ## 0.2.0 - 2026-11-19
 
 - First release of the 0.2.0 line (V8 transport, event-pipeline rewrite, sessions, WebGL players).
